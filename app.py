@@ -5,6 +5,10 @@ import psutil
 import socket
 import getpass
 import logging
+import json
+import pathlib
+import stat
+import subprocess
 from logging.handlers import RotatingFileHandler
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -65,7 +69,7 @@ def set_security_headers(response):
         "frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; "
         "style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self'",
     )
-    if request.endpoint in {"login", "dashboard"}:
+    if request.endpoint in {"login", "dashboard", "power_profile"}:
         response.headers["Cache-Control"] = "no-store"
     if app.config["SESSION_COOKIE_SECURE"]:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
@@ -118,6 +122,63 @@ def too_many_requests(e):
 def logout():
     logout_user()
     return redirect(url_for("login"))
+
+@app.route("/power-profile", methods=["GET", "POST"])
+@login_required
+@limiter.limit("12 per minute")
+def power_profile():
+    if os.environ.get("POWER_PROFILE_ENABLED") != "1":
+        return jsonify(error="Power-profile controls are not enabled"), 404
+    if current_user.username != "diski":
+        return jsonify(error="Not authorized"), 403
+
+    action = request.json.get("action") if request.method == "POST" and request.is_json else "status"
+    if action not in {"status", "quiet", "normal"}:
+        return jsonify(error="Unsupported power-profile action"), 400
+
+    if action != "status":
+        request_path = pathlib.Path("/run/labdash-power-profile/request")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NONBLOCK
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            fd = os.open(request_path, flags, 0o620)
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                os.close(fd)
+                return jsonify(error="Power-profile request channel is invalid"), 503
+            with os.fdopen(fd, "w", encoding="ascii") as request_file:
+                request_file.write(action)
+        except OSError as error:
+            sec.error(f"POWER_PROFILE_REQUEST_FAILED errno={error.errno}")
+            return jsonify(error="Power-profile controls are unavailable"), 503
+        sec.info(f"POWER_PROFILE_REQUEST user={current_user.username!r} action={action}")
+        return jsonify(
+            queued=True,
+            message="Request queued; the thermal monitor will apply it shortly.",
+        ), 202
+
+    try:
+        result = subprocess.run(
+            ["/usr/local/libexec/labdash-power-profile", "status"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        sec.error(f"POWER_PROFILE_HELPER_FAILED {type(error).__name__}")
+        return jsonify(error="Power-profile helper is unavailable"), 503
+
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        sec.error(f"POWER_PROFILE_INVALID_RESPONSE exit={result.returncode}")
+        return jsonify(error="Invalid response from power-profile helper"), 502
+
+    if result.returncode:
+        return jsonify(data), 503
+    return jsonify(data)
+
 psutil.cpu_percent(interval=None, percpu=True)
 GB = 1024 ** 3
 
@@ -173,6 +234,10 @@ def dashboard():
     return render_template(
         "dashboard.html",
         username=current_user.username,
+        can_control_power=(
+            os.environ.get("POWER_PROFILE_ENABLED") == "1"
+            and current_user.username == "diski"
+        ),
         os_name=platform.system(),
         node_name=uname.node,
         release=uname.release,

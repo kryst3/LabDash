@@ -108,12 +108,12 @@ ssh your-user@your-server
 sudo bash /tmp/labdash-upgrade.sh
 ```
 
-By default, the updater targets `/opt/labdash`, service user `labdash`, and
-systemd unit `labdash`. For a custom install, set `APP_DIR`, `APP_USER`, and
-`SERVICE` when running it, for example:
+By default, the updater targets `/opt/labdash`, service user `labdash`,
+systemd unit `labdash`, and port `5000`. For a custom install, set `APP_DIR`,
+`APP_USER`, `SERVICE`, and `PORT` when running it, for example:
 
 ```bash
-sudo env APP_DIR=/srv/labdash APP_USER=labdash SERVICE=labdash \
+sudo env APP_DIR=/srv/labdash APP_USER=labdash SERVICE=labdash PORT=5000 \
   bash /tmp/labdash-upgrade.sh
 ```
 
@@ -122,8 +122,46 @@ and `instance` data under `/var/backups/labdash/`, installs the bundled app
 files, and starts the service. If startup fails, it restores the prior app
 files and attempts to restart the old version. It does not replace the virtual
 environment or install packages, so the server must already have the app's
-Python dependencies. Keep the backup until you've confirmed the updated app
-works.
+Python dependencies. It also installs the restricted thermal monitor, enables
+the dashboard controls, and binds Gunicorn to localhost; use the existing
+reverse proxy or SSH port forwarding. Keep the backup until you've confirmed
+the updated app works.
+
+The systemd deployment enables quiet-mode control only for the `diski` account.
+It switches to the hardware-supported ACPI `low-power` platform profile and
+automatically restores the profile that was active before quiet mode when a
+readable temperature sensor reaches 70°C (or temperature readings are lost).
+The thermal check runs every 15 seconds. It never writes fan controls; firmware
+continues to manage its normal fan curve and cooling. Create or use the exact
+`diski` login to see the controls. Quiet mode is unavailable if the server
+lacks a supported profile or readable temperature sensors. Docker deployments
+do not enable host power-profile controls.
+
+For systemd installs without a configured domain, LabDash binds only to
+127.0.0.1. Use SSH port forwarding rather than exposing the unencrypted login
+page directly to the network.
+
+### Migrate a systemd installation to Docker Compose
+
+The migration script expects the current Compose files in `/opt/labdash` by
+default and an active `labdash` systemd service. It requires Docker Engine and
+Compose, a domain pointing at this server, and internet access while Docker
+builds the image and Caddy obtains its certificate. It preserves the systemd
+`SECRET_KEY`, backs up the app's `instance` data, and copies regular files into
+the Compose `labdash-data` volume. The old systemd service and Caddy
+configuration are disabled only after the Compose app and Caddy are running;
+their unit files and the migration backups remain available for rollback.
+
+```bash
+sudo bash /opt/labdash/convert-systemd-to-docker.sh
+```
+
+For a non-default installation, set `APP_DIR`, `APP_USER`, `SERVICE`, `ENV_FILE`,
+`DOMAIN`, and `PROJECT_NAME` in the environment. The script prints rollback
+instructions when it finishes. Verify the public HTTPS site and sign-in before
+removing backups. Docker mode does not support host quiet-mode controls; the
+migration restores the saved normal power profile and disables the old thermal
+timer.
 
 ### Deploy with the interactive script
 

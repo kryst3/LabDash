@@ -1,0 +1,11 @@
+[Unit]
+Description=Check LabDash power profile thermal limit
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=15s
+AccuracySec=5s
+Unit=labdash-power-thermal-check.service
+
+[Install]
+WantedBy=timers.target

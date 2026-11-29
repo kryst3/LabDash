@@ -7,6 +7,7 @@ set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/labdash}"
 APP_USER="${APP_USER:-labdash}"
+PORT="${PORT:-5000}"
 DOMAIN="${DOMAIN-}"
 DEPLOY_MODE="${DEPLOY_MODE-}"
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -35,6 +36,9 @@ esac
 
 [ "$EUID" -eq 0 ] || die "run it with sudo"
 [ -f "$SRC_DIR/app.py" ] || die "app.py not found, run this from the labdash folder"
+[[ "$APP_USER" =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] || die "APP_USER must be a valid system username"
+[[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] \
+    || die "PORT must be a number from 1 to 65535"
 
 if [ "$DEPLOY_MODE" = "docker" ]; then
     [ -f "$SRC_DIR/compose.yaml" ] || die "compose.yaml not found"
@@ -171,6 +175,18 @@ if [ -n "$DOMAIN" ]; then
     done
 fi
 
+echo "installing restricted quiet-mode helper"
+install -D -o root -g root -m 0755 "$SRC_DIR/power_profile.py" /usr/local/libexec/labdash-power-profile
+install -d -o root -g root -m 0700 /var/lib/labdash-power-profile
+install -o root -g root -m 0644 "$SRC_DIR/labdash-power-thermal-check.service" \
+    /etc/systemd/system/labdash-power-thermal-check.service
+install -o root -g root -m 0644 "$SRC_DIR/labdash-power-thermal-check.timer" \
+    /etc/systemd/system/labdash-power-thermal-check.timer
+printf 'd /run/labdash-power-profile 0730 root %s -\n' "$APP_USER" \
+    > /etc/tmpfiles.d/labdash-power-profile.conf
+chmod 0644 /etc/tmpfiles.d/labdash-power-profile.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/labdash-power-profile.conf
+
 CREATE="set -a; source '$ENV_FILE'; set +a; cd '$APP_DIR'; ./venv/bin/flask --app app create-user"
 if [ -t 0 ]; then
     echo "make your login"
@@ -179,7 +195,7 @@ else
     echo "no terminal, make a user later with: sudo -u $APP_USER bash -c \"$CREATE\""
 fi
 
-if [ -n "$DOMAIN" ]; then BIND="127.0.0.1:$PORT"; else BIND="0.0.0.0:$PORT"; fi
+BIND="127.0.0.1:$PORT"
 cat > "/etc/systemd/system/$APP_USER.service" <<EOF
 [Unit]
 Description=LabDash
@@ -190,12 +206,13 @@ User=$APP_USER
 Group=$APP_USER
 WorkingDirectory=$APP_DIR
 EnvironmentFile=$ENV_FILE
+Environment=POWER_PROFILE_ENABLED=1
 ExecStart=$APP_DIR/venv/bin/gunicorn -w 1 --threads 4 -b $BIND app:app
 Restart=on-failure
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=$APP_DIR/instance
+ReadWritePaths=$APP_DIR/instance /run/labdash-power-profile
 
 [Install]
 WantedBy=multi-user.target
@@ -203,6 +220,7 @@ EOF
 systemctl daemon-reload
 systemctl enable "$APP_USER"
 systemctl restart "$APP_USER"
+systemctl enable --now labdash-power-thermal-check.timer
 
 if [ -n "$DOMAIN" ]; then
     echo "setting up caddy"
@@ -217,8 +235,8 @@ EOF
     systemctl restart caddy
 fi
 
-PORTS="80/tcp 443/tcp"
-[ -n "$DOMAIN" ] || PORTS="$PORT/tcp"
+PORTS=""
+if [ -n "$DOMAIN" ]; then PORTS="80/tcp 443/tcp"; fi
 if command -v ufw >/dev/null; then
     if [ "$(ask 'set up ufw now? (allows ssh + web) [y/N] ')" = "y" ]; then
         SSH_PORT="$(ask 'ssh port [22]: ')"
@@ -240,7 +258,7 @@ echo
 if [ -n "$DOMAIN" ]; then
     echo "done, open https://$DOMAIN (the dns record has to point at this server)"
 else
-    echo "done, open http://SERVER-IP:$PORT"
-    echo "this is plain http so your password isn't encrypted. use a domain or tailscale for anything public"
+    echo "done, app is bound to localhost. Connect with: ssh -L $PORT:127.0.0.1:$PORT user@SERVER"
+    echo "then open http://127.0.0.1:$PORT in your browser"
 fi
 echo "logs: journalctl -u $APP_USER -e and $APP_DIR/instance/security.log"

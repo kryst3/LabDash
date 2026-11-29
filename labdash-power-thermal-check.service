@@ -1,0 +1,17 @@
+[Unit]
+Description=Restore LabDash low-power profile if CPU temperature is high
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/labdash-power-profile thermal-check
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=-/sys/firmware/acpi/platform_profile /var/lib/labdash-power-profile /run/labdash-power-profile
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true

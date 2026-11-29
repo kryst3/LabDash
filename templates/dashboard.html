@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>LabDash Task Manager</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/7.css') }}">
   <style>
@@ -17,7 +18,8 @@
   </style>
 </head>
 <body data-play-sound="{{ '1' if play_sound|default(false) else '0' }}"
-      data-sound-url="{{ url_for('static', filename='intro.wav') }}">
+      data-sound-url="{{ url_for('static', filename='intro.wav') }}"
+      data-username="{{ username }}">
 <div class="window glass active">
   <div class="title-bar">
     <div class="title-bar-text">LabDash Task Manager</div>
@@ -58,6 +60,15 @@
           <p style="margin:2px 0">Host: {{ node_name }} &middot; {{ os_name }} {{ release }} ({{ machine }})</p>
           <p style="margin:2px 0">Uptime: <span id="uptime">–</span> &middot; Load: <span id="load">–</span></p>
         </fieldset>
+        {% if can_control_power %}
+        <fieldset id="power-controls">
+          <legend>Quiet mode</legend>
+          <p>Uses the hardware-supported low-power profile. Firmware keeps control of the fans.</p>
+          <p id="power-profile-status" role="status">Checking support…</p>
+          <button type="button" id="power-quiet">Enable quiet mode</button>
+          <button type="button" id="power-normal">Restore normal profile</button>
+        </fieldset>
+        {% endif %}
       </article>
 
       <article role="tabpanel" id="tab-proc" hidden>
@@ -101,5 +112,8 @@
 </div>
 
 <script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
+{% if can_control_power %}
+<script src="{{ url_for('static', filename='power.js') }}" defer></script>
+{% endif %}
 </body>
 </html>
