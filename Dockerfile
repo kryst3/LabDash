@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 RUN useradd --system --create-home labdash \
     && mkdir -p /app/instance \
+    && chmod 700 /app/instance \
     && chown labdash:labdash /app/instance
 
 COPY --chown=labdash:labdash . .

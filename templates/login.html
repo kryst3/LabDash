@@ -63,40 +63,20 @@ input[type="password"]:focus {
         <p style="color:rgb(255, 40, 40);">{{ error }}</p>
     {% endif %}
 
-    <form style="width: 220px; margin: 0 auto;" method="POST" onsubmit="return check()" novalidate>
+    <form style="width: 220px; margin: 0 auto;" method="POST" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input style="display: block; width: 100%; margin: 0 0 10px; box-sizing: border-box;" type="text" id="username" name="username" placeholder="username">
     <input style="display: block; width: 100%; margin: 0 0 10px; box-sizing: border-box;" type="password" id="passwordlogim" name="password" placeholder="password">
     <div class="field-row" style="margin-bottom: 10px;">
-        <input type="checkbox" id="showpass" onclick="myFunction()">
+        <input type="checkbox" id="showpass">
         <label for="showpass">Show Password</label>
     </div>
     <button style="display: block; margin: 0 auto;" type="submit">Sign in</button>
     <div role="tooltip" id="tip" style="display:none; position:fixed; top:30px; left:50%; transform:translateX(-50%); width:max-content; max-width:90vw;">Please enter a username and password</div>
 </form>
   </div>
-</div>
-</div>
-    <script>
-    function myFunction() {
-        var x = document.getElementById("passwordlogim");
-        if (x.type === "password") {
-            x.type = "text";
-        } else {
-            x.type = "password";
-        }
-    }
-
-    function check() {
-      var u = document.getElementById("username").value.trim();
-      var p = document.getElementById("passwordlogim").value.trim();
-      var tip = document.getElementById("tip");
-
-     if (u === "" || p === "") {
-          tip.style.display = "block";
-       return false;
-      }
-    return true;
-    }
-</script>
-</body>
-</html>
+    </div>
+    </div>
+    <script src="{{ url_for('static', filename='login.js') }}" defer></script>
+    </body>
+    </html>

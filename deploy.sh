@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # installs labdash as a systemd service or with Docker Compose
 # run from the project folder: sudo bash deploy.sh
-# optional: DEPLOY_MODE=systemd|docker, DOMAIN=your.domain (Caddy HTTPS),
-#           APP_DIR, APP_USER, PORT
+# optional: DEPLOY_MODE=systemd|docker, DOMAIN=your.domain (HTTPS),
+#           APP_DIR, APP_USER
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/labdash}"
 APP_USER="${APP_USER:-labdash}"
-PORT="${PORT:-5000}"
 DOMAIN="${DOMAIN-}"
 DEPLOY_MODE="${DEPLOY_MODE-}"
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -43,13 +42,6 @@ if [ "$DEPLOY_MODE" = "docker" ]; then
     docker compose version >/dev/null || die "Docker Compose plugin is required"
     docker info >/dev/null || die "Docker daemon is unavailable"
 
-    if [ -t 0 ]; then
-        PORT="$(ask "Host port for HTTP [${PORT}]: ")"
-        PORT="${PORT:-5000}"
-    fi
-    [[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] \
-        || die "PORT must be a number from 1 to 65535"
-
     if [ "$SRC_DIR" != "$APP_DIR" ]; then
         command -v rsync >/dev/null || die "rsync is required to copy the app to $APP_DIR"
         install -d "$APP_DIR"
@@ -60,15 +52,31 @@ if [ "$DEPLOY_MODE" = "docker" ]; then
     fi
 
     cd "$APP_DIR"
+    if [ -z "$DOMAIN" ] && [ -f .env ]; then
+        DOMAIN="$(awk -F= '/^DOMAIN=/ { print substr($0, index($0, "=") + 1); exit }' .env)"
+    fi
+    if [ -z "$DOMAIN" ] && [ "$SRC_DIR" != "$APP_DIR" ] && [ -f "$SRC_DIR/.env" ]; then
+        DOMAIN="$(awk -F= '/^DOMAIN=/ { print substr($0, index($0, "=") + 1); exit }' "$SRC_DIR/.env")"
+    fi
+    if [ -z "$DOMAIN" ] && [ -t 0 ]; then
+        DOMAIN="$(ask 'Public domain name for HTTPS: ')"
+    fi
+    [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?))+$ ]] \
+        || die "set DOMAIN to a valid public hostname (for example dash.example.com)"
     if ! grep -Eq '^SECRET_KEY=.+$' .env 2>/dev/null; then
         umask 077
         printf 'SECRET_KEY=%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> .env
     fi
+    if grep -q '^DOMAIN=' .env; then
+        sed -i "s/^DOMAIN=.*/DOMAIN=$DOMAIN/" .env
+    else
+        printf 'DOMAIN=%s\n' "$DOMAIN" >> .env
+    fi
     chmod 600 .env
 
     echo "building and starting LabDash with Docker Compose"
-    PORT="$PORT" docker compose config --quiet
-    PORT="$PORT" docker compose up --build -d
+    docker compose config --quiet
+    docker compose up --build -d
 
     if [ -t 0 ]; then
         case "$(ask 'Create a login account now? [y/N]: ')" in
@@ -79,8 +87,9 @@ if [ "$DEPLOY_MODE" = "docker" ]; then
         echo "Create an account later with: cd '$APP_DIR' && docker compose exec app flask --app app create-user"
     fi
 
-    echo "done, open http://SERVER-IP:$PORT"
-    echo "database and logs persist in the Docker volume 'labdash-data'"
+    echo "done, open https://$DOMAIN"
+    echo "ensure DNS points to this server and ports 80/tcp, 443/tcp, and 443/udp are reachable from the internet"
+    echo "database, logs, and Caddy certificates persist in Docker volumes"
     exit 0
 fi
 
@@ -144,10 +153,22 @@ sudo -u "$APP_USER" ./venv/bin/pip install gunicorn
 if [ ! -f "$ENV_FILE" ]; then
     {
         echo "SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-        [ -z "$DOMAIN" ] || echo "TRUST_PROXY=1"
+        if [ -n "$DOMAIN" ]; then
+            echo "TRUST_PROXY=1"
+            echo "SESSION_COOKIE_SECURE=1"
+        fi
     } > "$ENV_FILE"
     chown "root:$APP_USER" "$ENV_FILE"
     chmod 640 "$ENV_FILE"
+fi
+if [ -n "$DOMAIN" ]; then
+    for setting in TRUST_PROXY SESSION_COOKIE_SECURE; do
+        if grep -q "^$setting=" "$ENV_FILE"; then
+            sed -i "s/^$setting=.*/$setting=1/" "$ENV_FILE"
+        else
+            echo "$setting=1" >> "$ENV_FILE"
+        fi
+    done
 fi
 
 CREATE="set -a; source '$ENV_FILE'; set +a; cd '$APP_DIR'; ./venv/bin/flask --app app create-user"

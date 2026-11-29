@@ -10,12 +10,12 @@ If you want a live demo dont hesitate to DM me on the hack club slack @RobinOSS
 ## Features
 
 - Windows 7 look built with[7.css](https://khang-nd.github.io/7.css/)
-- Login with hashed passwords
-- Performance tab
-- Processes tab
+- Login with hashed passwords using the werkzeug plugin
+- Performance tab powered by [psutil](https://psutil.io/)
+- Processes tab also powered by [psutil](https://psutil.io/)
 - Drives tab: mounted partitions with filesystems
 - Services tab
-- Host info: hostname, OS, kernel, uptime and load average
+- Host info: hostname, OS, kernel, uptime and load average powered by uname
 - Auto-refreshes every 1 second
 
 ## Setup
@@ -69,9 +69,19 @@ gunicorn -w 1 -b 127.0.0.1:5000 app:app
 Create a persistent application secret, then build and start LabDash:
 
 ```bash
-printf 'SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > .env
+umask 077
+{
+  printf 'SECRET_KEY=%s\n' "$(openssl rand -hex 32)"
+  printf 'DOMAIN=%s\n' 'dash.example.com'
+} > .env
 docker compose up --build -d
 ```
+
+Point the domain's DNS record at this server and allow inbound TCP ports 80 and
+443 (and UDP 443 for HTTP/3). Caddy obtains and renews the HTTPS certificate.
+The Flask port and Redis are not published to the host; login rate limits are
+stored in the internal Redis service. Dependency versions are pinned in
+`requirements.txt`.
 
 Create the first login account inside the running container:
 
@@ -79,9 +89,41 @@ Create the first login account inside the running container:
 docker compose exec app flask --app app create-user
 ```
 
-Open http://localhost:5000 and sign in. Compose persists the SQLite database
-and security log in the `labdash-data` volume. Set `PORT` in `.env` to change
-the host port. Keep `.env` private; it contains the session-signing key.
+Open `https://dash.example.com` and sign in. Compose persists the SQLite
+database and security log in the `labdash-data` volume and Caddy's certificate
+state in its own volumes. Keep `.env` private; it contains the session-signing
+key and domain configuration. The application and Redis containers drop Linux
+capabilities, run with read-only root filesystems, and are not directly exposed
+to the host network.
+
+### Upgrade an offline systemd installation
+
+The standalone `upgrade.sh` file contains the app update, so the server does
+not need internet access or Git. Copy that one file to the server from your
+computer, then run it over SSH:
+
+```bash
+scp upgrade.sh your-user@your-server:/tmp/labdash-upgrade.sh
+ssh your-user@your-server
+sudo bash /tmp/labdash-upgrade.sh
+```
+
+By default, the updater targets `/opt/labdash`, service user `labdash`, and
+systemd unit `labdash`. For a custom install, set `APP_DIR`, `APP_USER`, and
+`SERVICE` when running it, for example:
+
+```bash
+sudo env APP_DIR=/srv/labdash APP_USER=labdash SERVICE=labdash \
+  bash /tmp/labdash-upgrade.sh
+```
+
+It stops the service, saves the current app files
+and `instance` data under `/var/backups/labdash/`, installs the bundled app
+files, and starts the service. If startup fails, it restores the prior app
+files and attempts to restart the old version. It does not replace the virtual
+environment or install packages, so the server must already have the app's
+Python dependencies. Keep the backup until you've confirmed the updated app
+works.
 
 ### Deploy with the interactive script
 
@@ -92,6 +134,6 @@ sudo bash deploy.sh
 ```
 
 Choose either a systemd service (with optional Caddy-managed HTTPS for a domain)
-or Docker Compose from the menu. The Docker option asks which host HTTP port to
-publish and can create the first login account. It requires Docker Engine and
-the Docker Compose plugin to be installed; it does not install Docker for you.
+or Docker Compose from the menu. The Docker option needs a public domain and can
+create the first login account. It requires Docker Engine and the Docker Compose
+plugin to be installed; it does not install Docker for you.
