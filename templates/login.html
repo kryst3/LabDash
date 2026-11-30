@@ -65,8 +65,8 @@ input[type="password"]:focus {
 
     <form style="width: 220px; margin: 0 auto;" method="POST" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input style="display: block; width: 100%; margin: 0 0 10px; box-sizing: border-box;" type="text" id="username" name="username" placeholder="username">
-    <input style="display: block; width: 100%; margin: 0 0 10px; box-sizing: border-box;" type="password" id="passwordlogim" name="password" placeholder="password">
+    <input style="display: block; width: 100%; margin: 0 0 10px; box-sizing: border-box;" type="text" id="username" name="username" placeholder="username" maxlength="250" autocomplete="username">
+    <input style="display: block; width: 100%; margin: 0 0 10px; box-sizing: border-box;" type="password" id="passwordlogim" name="password" placeholder="password" maxlength="1024" autocomplete="current-password">
     <div class="field-row" style="margin-bottom: 10px;">
         <input type="checkbox" id="showpass">
         <label for="showpass">Show Password</label>

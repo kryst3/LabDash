@@ -19,6 +19,10 @@ from flask_wtf.csrf import CSRFProtect
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.security import generate_password_hash, check_password_hash
+
+MAX_USERNAME_LENGTH = 250
+MAX_PASSWORD_LENGTH = 1024
+
 # flask init
 app = Flask(__name__)
 limiter = Limiter(
@@ -28,7 +32,10 @@ limiter = Limiter(
 )
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///db.sqlite"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
+secret_key = os.environ.get("SECRET_KEY")
+if not secret_key:
+    raise RuntimeError("SECRET_KEY must be set to a non-empty secret.")
+app.config["SECRET_KEY"] = secret_key
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -85,7 +92,11 @@ with app.app_context():
 
 @login_manager.user_loader
 def load_user(user_id):
-    return db.session.get(Users, int(user_id))
+    try:
+        user_id = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    return db.session.get(Users, user_id)
 
 # no register cus opsec or something
 @app.route("/login", methods=["GET", "POST"])
@@ -97,10 +108,18 @@ def login():
 
         if not username or not password:
             return render_template("login.html", error="Enter a username and password"), 400
+        if len(username) > MAX_USERNAME_LENGTH or len(password) > MAX_PASSWORD_LENGTH:
+            return render_template("login.html", error="Invalid username or password"), 400
 
         user = Users.query.filter_by(username=username).first()
 
-        if user and check_password_hash(user.password, password):
+        try:
+            password_matches = user is not None and check_password_hash(user.password, password)
+        except ValueError:
+            sec.error(f"LOGIN_INVALID_PASSWORD_HASH user_id={user.id}")
+            password_matches = False
+
+        if password_matches:
             sec.info(f"LOGIN_OK user={username!r} {who()}")
             session.clear()
             login_user(user)
@@ -280,14 +299,14 @@ def dashboard():
 def create_user():
     username = input("Username: ").strip()
 
-    if not username:
-        raise RuntimeError("Username cannot be empty.")
+    if not username or len(username) > MAX_USERNAME_LENGTH:
+        raise RuntimeError(f"Username must be between 1 and {MAX_USERNAME_LENGTH} characters.")
     if Users.query.filter_by(username=username).first():
         raise RuntimeError("That username already exists.")
 
     password = getpass.getpass("Password: ")
-    if not password:
-        raise RuntimeError("Password cannot be empty.")
+    if not password or len(password) > MAX_PASSWORD_LENGTH:
+        raise RuntimeError(f"Password must be between 1 and {MAX_PASSWORD_LENGTH} characters.")
 
     user = Users(
         username=username,
@@ -298,4 +317,4 @@ def create_user():
     print(f"Created user {username!r}.")
 
 if __name__ == "__main__":
-   app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(host="127.0.0.1", port=5000, debug=False)

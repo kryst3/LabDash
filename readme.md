@@ -54,8 +54,8 @@ python app.py
 ```
 
 
-Then open http://localhost:5000 and sign in. The server binds to `0.0.0.0:5000`
-by default.
+Then open http://localhost:5000 and sign in. The development server binds to
+`127.0.0.1:5000` by default, so it is not exposed to the LAN.
 
 For anything public, run it behind a real server and HTTPS instead of Flask's
 dev server, for example:
