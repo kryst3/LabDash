@@ -63,7 +63,7 @@
         {% if can_control_power %}
         <fieldset id="power-controls">
           <legend>Quiet mode</legend>
-          <p>Uses the hardware-supported low-power profile. Firmware keeps control of the fans.</p>
+          <p>Uses a low-power hardware profile when available, or caps CPU frequency at 1.4 GHz. Firmware keeps control of the fans.</p>
           <p id="power-profile-status" role="status">Checking support…</p>
           <button type="button" id="power-quiet">Enable quiet mode</button>
           <button type="button" id="power-normal">Restore normal profile</button>

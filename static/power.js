@@ -27,7 +27,7 @@
         return;
       }
       if (!response.ok) {
-        status.textContent = data.error || "Could not read the power profile.";
+        status.textContent = data.error || "Could not read quiet-mode status.";
         return;
       }
       if (!data.available) {
@@ -45,7 +45,7 @@
       quietButton.disabled = data.mode === "quiet" || !data.quiet_available;
       normalButton.disabled = data.mode !== "quiet";
     } catch {
-      status.textContent = "Power-profile controls are unavailable.";
+      status.textContent = "Quiet-mode controls are unavailable.";
     }
   }
 

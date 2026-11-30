@@ -1,5 +1,5 @@
 [Unit]
-Description=Restore LabDash low-power profile if CPU temperature is high
+Description=Restore LabDash quiet-mode limits if CPU temperature is high
 After=systemd-tmpfiles-setup.service
 
 [Service]
@@ -9,7 +9,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=-/sys/firmware/acpi/platform_profile /var/lib/labdash-power-profile /run/labdash-power-profile
+ReadWritePaths=-/sys/firmware/acpi/platform_profile /sys/devices/system/cpu/cpufreq /var/lib/labdash-power-profile /run/labdash-power-profile
 ProtectKernelLogs=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_UNIX

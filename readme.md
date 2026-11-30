@@ -128,14 +128,16 @@ reverse proxy or SSH port forwarding. Keep the backup until you've confirmed
 the updated app works.
 
 The systemd deployment enables quiet-mode control only for the `diski` account.
-It switches to the hardware-supported ACPI `low-power` platform profile and
-automatically restores the profile that was active before quiet mode when a
-readable temperature sensor reaches 70°C (or temperature readings are lost).
-The thermal check runs every 15 seconds. It never writes fan controls; firmware
-continues to manage its normal fan curve and cooling. Create or use the exact
-`diski` login to see the controls. Quiet mode is unavailable if the server
-lacks a supported profile or readable temperature sensors. Docker deployments
-do not enable host power-profile controls.
+When available, it uses the hardware-supported ACPI `low-power` profile;
+otherwise it caps every CPU frequency policy at 1.4 GHz, saving and restoring
+the previous maximum frequency. It automatically restores the prior setting
+when a readable temperature sensor reaches 70°C (or temperature readings are
+lost). The thermal check runs every 15 seconds. It never writes fan controls;
+firmware continues to manage its normal fan curve and cooling. Create or use the
+exact `diski` login to see the controls. Quiet mode is unavailable if neither
+hardware profile nor CPU frequency control is available, or if readable
+temperature sensors are missing. Docker deployments do not enable host
+power-profile controls.
 
 For systemd installs without a configured domain, LabDash binds only to
 127.0.0.1. Use SSH port forwarding rather than exposing the unencrypted login

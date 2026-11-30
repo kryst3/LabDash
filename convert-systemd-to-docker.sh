@@ -13,6 +13,7 @@ BACKUP=""
 STAGE=""
 ENV_FILE_EXISTED=0
 DOTENV_EXISTED=0
+DOTENV_TOUCHED=0
 APP_WAS_ENABLED=0
 APP_WAS_ACTIVE=0
 CADDY_WAS_ENABLED=0
@@ -75,15 +76,12 @@ rollback() {
             systemctl start labdash-power-thermal-check.service >/dev/null 2>&1 || true
         fi
         restore_systemd
-        if [ "$DOTENV_EXISTED" -eq 0 ]; then
-            rm -f "$APP_DIR/.env"
-        elif [ -f "$BACKUP/.env.before-conversion" ]; then
-            cp -p "$BACKUP/.env.before-conversion" "$APP_DIR/.env"
-        fi
-        if [ "$ENV_FILE_EXISTED" -eq 0 ]; then
-            rm -f "$ENV_FILE"
-        elif [ -n "$BACKUP" ] && [ -f "$BACKUP/systemd-env" ]; then
-            cp -p "$BACKUP/systemd-env" "$ENV_FILE"
+        if [ "$DOTENV_TOUCHED" -eq 1 ]; then
+            if [ "$DOTENV_EXISTED" -eq 0 ]; then
+                rm -f "$APP_DIR/.env"
+            elif [ -f "$BACKUP/.env.before-conversion" ]; then
+                cp -p "$BACKUP/.env.before-conversion" "$APP_DIR/.env"
+            fi
         fi
         printf 'Migration did not complete; systemd has been restored where possible.\n' >&2
         [ -z "$BACKUP" ] || printf 'Migration backup retained at %s\n' "$BACKUP" >&2
@@ -161,6 +159,7 @@ if [ "$DOTENV_EXISTED" -eq 1 ]; then
 fi
 
 umask 077
+DOTENV_TOUCHED=1
 printf 'SECRET_KEY=%s\nDOMAIN=%s\nCOMPOSE_PROJECT_NAME=%s\n' \
     "$SECRET_KEY" "$DOMAIN" "$PROJECT_NAME" > "$APP_DIR/.env"
 chmod 600 "$APP_DIR/.env"
@@ -179,16 +178,20 @@ fi
 if [ -f /run/labdash-power-profile/request ] && [ -x /usr/local/libexec/labdash-power-profile ]; then
     rm -f /run/labdash-power-profile/request
 fi
-if [ -x /usr/local/libexec/labdash-power-profile ] && [ -f /var/lib/labdash-power-profile/original-profile ]; then
+if [ -x /usr/local/libexec/labdash-power-profile ] \
+    && { [ -f /var/lib/labdash-power-profile/original-profile ] \
+        || [ -f /var/lib/labdash-power-profile/original-cpu-max-frequencies ]; }; then
     printf 'normal\n' > /run/labdash-power-profile/request
     QUIET_REQUESTED=1
     systemctl start labdash-power-thermal-check.service \
         || die "could not restore the normal power profile; aborting migration"
     for attempt in $(seq 1 10); do
-        [ ! -f /var/lib/labdash-power-profile/original-profile ] && break
+        [ ! -f /var/lib/labdash-power-profile/original-profile ] \
+            && [ ! -f /var/lib/labdash-power-profile/original-cpu-max-frequencies ] && break
         sleep 1
     done
     [ ! -f /var/lib/labdash-power-profile/original-profile ] \
+        && [ ! -f /var/lib/labdash-power-profile/original-cpu-max-frequencies ] \
         || die "quiet mode is still active; refusing migration"
     QUIET_REQUESTED=0
 fi

@@ -1,5 +1,5 @@
 [Unit]
-Description=Check LabDash power profile thermal limit
+Description=Check LabDash quiet-mode thermal limit
 
 [Timer]
 OnBootSec=15s

@@ -1,3 +1,4 @@
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,15 @@ class PowerProfileTests(unittest.TestCase):
         self.request_dir.mkdir()
         self.state_dir = root / "state"
         self.state_path = self.state_dir / "original-profile"
+        self.cpu_state_path = self.state_dir / "original-cpu-max-frequencies"
+        self.cpufreq_root = root / "cpufreq"
+        self.policies = []
+        for index in range(2):
+            policy = self.cpufreq_root / f"policy{index}"
+            policy.mkdir(parents=True)
+            (policy / "scaling_min_freq").write_text("1400000", encoding="ascii")
+            (policy / "scaling_max_freq").write_text("3500000", encoding="ascii")
+            self.policies.append(policy)
         self.profile.write_text("balanced", encoding="ascii")
         self.choices.write_text("low-power balanced performance", encoding="ascii")
         self.temperature.write_text("45000", encoding="ascii")
@@ -27,6 +37,8 @@ class PowerProfileTests(unittest.TestCase):
             patch.object(power_profile, "CHOICES_PATH", self.choices),
             patch.object(power_profile, "STATE_DIR", self.state_dir),
             patch.object(power_profile, "STATE_PATH", self.state_path),
+            patch.object(power_profile, "CPU_STATE_PATH", self.cpu_state_path),
+            patch.object(power_profile, "CPUFREQ_ROOT", self.cpufreq_root),
             patch.object(power_profile, "REQUEST_PATH", self.request_dir / "request"),
             patch("power_profile.glob.glob", return_value=[str(self.temperature)]),
         ]
@@ -99,6 +111,68 @@ class PowerProfileTests(unittest.TestCase):
         power_profile.thermal_guard()
         self.assertEqual(self.profile.read_text(encoding="ascii"), "balanced")
         self.assertFalse(self.state_path.exists())
+
+    def test_cpu_quiet_caps_all_policies_and_restores_original_limits(self):
+        self.profile.unlink()
+        self.choices.unlink()
+        (self.request_dir / "request").write_text("quiet", encoding="ascii")
+
+        power_profile.process_request()
+
+        for policy in self.policies:
+            self.assertEqual((policy / "scaling_max_freq").read_text(encoding="ascii").strip(), "1400000")
+        self.assertEqual(
+            power_profile.cpu_state(),
+            {"policy0": 3500000, "policy1": 3500000},
+        )
+        self.assertEqual(stat.S_IMODE(self.cpu_state_path.stat().st_mode), 0o640)
+        self.assertEqual(stat.S_IMODE(self.state_dir.stat().st_mode), 0o750)
+        self.assertEqual(self.cpu_state_path.stat().st_gid, self.state_dir.stat().st_gid)
+
+        (self.request_dir / "request").write_text("normal", encoding="ascii")
+        power_profile.process_request()
+
+        for policy in self.policies:
+            self.assertEqual((policy / "scaling_max_freq").read_text(encoding="ascii").strip(), "3500000")
+        self.assertFalse(self.cpu_state_path.exists())
+
+    def test_cpu_quiet_restores_original_limits_at_thermal_limit(self):
+        self.profile.unlink()
+        self.choices.unlink()
+        (self.request_dir / "request").write_text("quiet", encoding="ascii")
+        power_profile.process_request()
+
+        self.temperature.write_text("70000", encoding="ascii")
+        power_profile.thermal_guard()
+
+        for policy in self.policies:
+            self.assertEqual((policy / "scaling_max_freq").read_text(encoding="ascii").strip(), "3500000")
+        self.assertFalse(self.cpu_state_path.exists())
+
+    def test_cpu_quiet_restores_original_limits_if_temperature_disappears(self):
+        self.profile.unlink()
+        self.choices.unlink()
+        (self.request_dir / "request").write_text("quiet", encoding="ascii")
+        power_profile.process_request()
+
+        with patch("power_profile.glob.glob", return_value=[]):
+            power_profile.thermal_guard()
+
+        for policy in self.policies:
+            self.assertEqual((policy / "scaling_max_freq").read_text(encoding="ascii").strip(), "3500000")
+        self.assertFalse(self.cpu_state_path.exists())
+
+    def test_cpu_quiet_is_unavailable_if_minimum_exceeds_cap(self):
+        self.profile.unlink()
+        self.choices.unlink()
+        (self.policies[0] / "scaling_min_freq").write_text("2000000", encoding="ascii")
+        (self.request_dir / "request").write_text("quiet", encoding="ascii")
+
+        power_profile.process_request()
+
+        for policy in self.policies:
+            self.assertEqual((policy / "scaling_max_freq").read_text(encoding="ascii").strip(), "3500000")
+        self.assertFalse(self.cpu_state_path.exists())
 
 
 if __name__ == "__main__":

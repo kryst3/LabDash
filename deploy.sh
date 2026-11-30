@@ -177,7 +177,15 @@ fi
 
 echo "installing restricted quiet-mode helper"
 install -D -o root -g root -m 0755 "$SRC_DIR/power_profile.py" /usr/local/libexec/labdash-power-profile
-install -d -o root -g root -m 0700 /var/lib/labdash-power-profile
+install -d -o root -g "$APP_USER" -m 0750 /var/lib/labdash-power-profile
+chown "root:$APP_USER" /var/lib/labdash-power-profile
+chmod 0750 /var/lib/labdash-power-profile
+for state_file in original-profile original-cpu-max-frequencies; do
+    if [ -f "/var/lib/labdash-power-profile/$state_file" ]; then
+        chown "root:$APP_USER" "/var/lib/labdash-power-profile/$state_file"
+        chmod 0640 "/var/lib/labdash-power-profile/$state_file"
+    fi
+done
 install -o root -g root -m 0644 "$SRC_DIR/labdash-power-thermal-check.service" \
     /etc/systemd/system/labdash-power-thermal-check.service
 install -o root -g root -m 0644 "$SRC_DIR/labdash-power-thermal-check.timer" \
