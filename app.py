@@ -129,14 +129,45 @@ def logout():
 def power_profile():
     if os.environ.get("POWER_PROFILE_ENABLED") != "1":
         return jsonify(error="Power-profile controls are not enabled"), 404
-    if current_user.username != "diski":
+    if current_user.username != os.environ.get("QUIET_MODE_USER", "diski"):
         return jsonify(error="Not authorized"), 403
 
-    action = request.json.get("action") if request.method == "POST" and request.is_json else "status"
-    if action not in {"status", "quiet", "normal"}:
+    payload = request.get_json(silent=True) if request.method == "POST" else None
+    payload = payload if isinstance(payload, dict) else {}
+    action = payload.get("action", "status")
+    if not isinstance(action, str) or action not in {"status", "quiet", "normal"}:
         return jsonify(error="Unsupported power-profile action"), 400
 
     if action != "status":
+        request_value = action
+        if action == "quiet" and "max_frequency_khz" in payload:
+            maximum = payload["max_frequency_khz"]
+            if type(maximum) is not int:
+                return jsonify(error="CPU frequency cap must be an integer in kHz"), 400
+            try:
+                status_result = subprocess.run(
+                    ["/usr/local/libexec/labdash-power-profile", "status"],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+            except (OSError, subprocess.TimeoutExpired) as error:
+                sec.error(f"POWER_PROFILE_HELPER_FAILED {type(error).__name__}")
+                return jsonify(error="Power-profile helper is unavailable"), 503
+            try:
+                status_data = json.loads(status_result.stdout)
+            except json.JSONDecodeError:
+                sec.error(f"POWER_PROFILE_INVALID_RESPONSE exit={status_result.returncode}")
+                return jsonify(error="Invalid response from power-profile helper"), 502
+            if not isinstance(status_data, dict):
+                sec.error(f"POWER_PROFILE_INVALID_RESPONSE exit={status_result.returncode}")
+                return jsonify(error="Invalid response from power-profile helper"), 502
+            supported = status_data.get("supported_max_frequencies_khz", [])
+            if status_result.returncode or maximum not in supported:
+                return jsonify(error="That CPU frequency cap is not supported"), 400
+            request_value = f"quiet {maximum}"
+
         request_path = pathlib.Path("/run/labdash-power-profile/request")
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NONBLOCK
         if hasattr(os, "O_NOFOLLOW"):
@@ -147,7 +178,7 @@ def power_profile():
                 os.close(fd)
                 return jsonify(error="Power-profile request channel is invalid"), 503
             with os.fdopen(fd, "w", encoding="ascii") as request_file:
-                request_file.write(action)
+                request_file.write(request_value)
         except OSError as error:
             sec.error(f"POWER_PROFILE_REQUEST_FAILED errno={error.errno}")
             return jsonify(error="Power-profile controls are unavailable"), 503
@@ -236,7 +267,7 @@ def dashboard():
         username=current_user.username,
         can_control_power=(
             os.environ.get("POWER_PROFILE_ENABLED") == "1"
-            and current_user.username == "diski"
+            and current_user.username == os.environ.get("QUIET_MODE_USER", "diski")
         ),
         os_name=platform.system(),
         node_name=uname.node,

@@ -7,6 +7,7 @@ set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/labdash}"
 APP_USER="${APP_USER:-labdash}"
+QUIET_MODE_USER="${QUIET_MODE_USER:-diski}"
 PORT="${PORT:-5000}"
 DOMAIN="${DOMAIN-}"
 DEPLOY_MODE="${DEPLOY_MODE-}"
@@ -99,6 +100,13 @@ fi
 
 command -v systemctl >/dev/null || die "systemd is required for this deployment method"
 
+if [ -t 0 ]; then
+    requested_user="$(ask "Dashboard username allowed quiet-mode control [$QUIET_MODE_USER]: ")"
+    QUIET_MODE_USER="${requested_user:-$QUIET_MODE_USER}"
+fi
+[[ "$QUIET_MODE_USER" =~ ^[A-Za-z0-9_.@-]{1,250}$ ]] \
+    || die "QUIET_MODE_USER must be 1-250 letters, numbers, dots, underscores, @ signs, or hyphens"
+
 if [ -z "$DOMAIN" ] && [ -t 0 ]; then
     case "$(ask 'Configure Caddy HTTPS for a domain? [y/N]: ')" in
         y|Y)
@@ -165,6 +173,13 @@ if [ ! -f "$ENV_FILE" ]; then
     chown "root:$APP_USER" "$ENV_FILE"
     chmod 640 "$ENV_FILE"
 fi
+if grep -q '^QUIET_MODE_USER=' "$ENV_FILE"; then
+    sed -i "s/^QUIET_MODE_USER=.*/QUIET_MODE_USER=$QUIET_MODE_USER/" "$ENV_FILE"
+else
+    printf 'QUIET_MODE_USER=%s\n' "$QUIET_MODE_USER" >> "$ENV_FILE"
+fi
+chown "root:$APP_USER" "$ENV_FILE"
+chmod 640 "$ENV_FILE"
 if [ -n "$DOMAIN" ]; then
     for setting in TRUST_PROXY SESSION_COOKIE_SECURE; do
         if grep -q "^$setting=" "$ENV_FILE"; then
@@ -177,12 +192,12 @@ fi
 
 echo "installing restricted quiet-mode helper"
 install -D -o root -g root -m 0755 "$SRC_DIR/power_profile.py" /usr/local/libexec/labdash-power-profile
-install -d -o root -g "$APP_USER" -m 0750 /var/lib/labdash-power-profile
-chown "root:$APP_USER" /var/lib/labdash-power-profile
+install -d -o root -g "$APP_GROUP" -m 0750 /var/lib/labdash-power-profile
+chown "root:$APP_GROUP" /var/lib/labdash-power-profile
 chmod 0750 /var/lib/labdash-power-profile
-for state_file in original-profile original-cpu-max-frequencies; do
+for state_file in original-profile original-cpu-max-frequencies quiet-cpu-max-frequency; do
     if [ -f "/var/lib/labdash-power-profile/$state_file" ]; then
-        chown "root:$APP_USER" "/var/lib/labdash-power-profile/$state_file"
+        chown "root:$APP_GROUP" "/var/lib/labdash-power-profile/$state_file"
         chmod 0640 "/var/lib/labdash-power-profile/$state_file"
     fi
 done

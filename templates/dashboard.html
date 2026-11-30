@@ -19,7 +19,7 @@
 </head>
 <body data-play-sound="{{ '1' if play_sound|default(false) else '0' }}"
       data-sound-url="{{ url_for('static', filename='intro.wav') }}"
-      data-username="{{ username }}">
+      data-power-control="{{ '1' if can_control_power else '0' }}">
 <div class="window glass active">
   <div class="title-bar">
     <div class="title-bar-text">LabDash Task Manager</div>
@@ -63,7 +63,11 @@
         {% if can_control_power %}
         <fieldset id="power-controls">
           <legend>Quiet mode</legend>
-          <p>Uses a low-power hardware profile when available, or caps CPU frequency at 1.4 GHz. Firmware keeps control of the fans.</p>
+          <p>Uses a low-power hardware profile when available, or caps CPU frequency at your selected maximum. Firmware keeps control of the fans.</p>
+          <label id="power-frequency-control" hidden>
+            CPU maximum:
+            <select id="power-frequency"></select>
+          </label>
           <p id="power-profile-status" role="status">Checking support…</p>
           <button type="button" id="power-quiet">Enable quiet mode</button>
           <button type="button" id="power-normal">Restore normal profile</button>

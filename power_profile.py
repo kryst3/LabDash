@@ -13,6 +13,7 @@ CPUFREQ_ROOT = Path("/sys/devices/system/cpu/cpufreq")
 STATE_DIR = Path("/var/lib/labdash-power-profile")
 STATE_PATH = STATE_DIR / "original-profile"
 CPU_STATE_PATH = STATE_DIR / "original-cpu-max-frequencies"
+CPU_CAP_PATH = STATE_DIR / "quiet-cpu-max-frequency"
 REQUEST_PATH = Path("/run/labdash-power-profile/request")
 THERMAL_LIMIT_MILLIC = 70_000
 QUIET_MAX_FREQ_KHZ = 1_400_000
@@ -78,9 +79,28 @@ def cpu_frequency_values():
     return values
 
 
-def cpu_quiet_supported():
-    values = cpu_frequency_values()
-    return bool(values) and all(minimum <= QUIET_MAX_FREQ_KHZ for _, minimum, _ in values)
+def supported_cpu_caps():
+    policies = cpu_policies()
+    if not policies:
+        return []
+    saved = cpu_state() if CPU_STATE_PATH.exists() else {}
+    supported = None
+    for policy, maximum_path in policies:
+        name = policy.name
+        minimum = int((policy / "scaling_min_freq").read_text(encoding="ascii").strip())
+        maximum = saved.get(name, int(maximum_path.read_text(encoding="ascii").strip()))
+        available_path = policy / "scaling_available_frequencies"
+        if available_path.exists():
+            frequencies = {
+                int(value)
+                for value in available_path.read_text(encoding="ascii").split()
+                if value.isdecimal()
+            }
+        else:
+            frequencies = {minimum, maximum}
+        frequencies = {value for value in frequencies if minimum <= value <= maximum}
+        supported = frequencies if supported is None else supported & frequencies
+    return sorted(supported or [])
 
 
 def write_profile(value):
@@ -122,25 +142,30 @@ def save_state(path, value):
         os.fsync(state.fileno())
 
 
-def apply_cpu_quiet():
+def apply_cpu_quiet(requested_maximum):
     current = cpu_frequency_values()
     if not current:
         return False
-    if not all(minimum <= QUIET_MAX_FREQ_KHZ for _, minimum, _ in current):
+    if requested_maximum not in supported_cpu_caps():
         return False
     if CPU_STATE_PATH.exists():
-        cpu_state()
+        original = cpu_state()
     else:
-        save_cpu_state({name: maximum for name, _, maximum in current})
+        original = {name: maximum for name, _, maximum in current}
+        save_cpu_state(original)
+    if CPU_CAP_PATH.exists():
+        CPU_CAP_PATH.write_text(f"{requested_maximum}\n", encoding="ascii")
+    else:
+        save_state(CPU_CAP_PATH, str(requested_maximum))
 
     try:
         paths = {path.parent.name: path for _, path in cpu_policies()}
-        for name, minimum, maximum in current:
-            cap = min(maximum, QUIET_MAX_FREQ_KHZ)
+        for name, minimum, _ in current:
+            cap = min(original[name], requested_maximum)
             if cap < minimum:
-                raise RuntimeError(f"1.4 GHz is below the minimum CPU frequency for {name}.")
+                raise RuntimeError(f"Requested cap is below the minimum CPU frequency for {name}.")
             paths[name].write_text(f"{cap}\n", encoding="ascii")
-    except (OSError, KeyError):
+    except (OSError, KeyError, RuntimeError):
         restore_cpu_frequencies()
         raise
     return True
@@ -157,6 +182,7 @@ def restore_cpu_frequencies():
             raise RuntimeError(f"Cannot restore the saved frequency for missing {name}.")
         path.write_text(f"{maximum}\n", encoding="ascii")
     CPU_STATE_PATH.unlink()
+    CPU_CAP_PATH.unlink(missing_ok=True)
     return True
 
 
@@ -164,7 +190,18 @@ def cpu_quiet_active():
     if not CPU_STATE_PATH.exists():
         return False
     values = cpu_frequency_values()
-    return bool(values) and all(maximum <= QUIET_MAX_FREQ_KHZ for _, _, maximum in values)
+    if not values:
+        return False
+    requested = int(CPU_CAP_PATH.read_text(encoding="ascii").strip()) if CPU_CAP_PATH.exists() else QUIET_MAX_FREQ_KHZ
+    return all(maximum <= requested for _, _, maximum in values)
+
+
+def active_cpu_cap():
+    if not CPU_STATE_PATH.exists():
+        return None
+    if CPU_CAP_PATH.exists():
+        return int(CPU_CAP_PATH.read_text(encoding="ascii").strip())
+    return QUIET_MAX_FREQ_KHZ
 
 
 def restore_original():
@@ -194,6 +231,7 @@ def thermal_guard():
             STATE_PATH.unlink()
     if CPU_STATE_PATH.exists() and not cpu_quiet_active():
         CPU_STATE_PATH.unlink()
+        CPU_CAP_PATH.unlink(missing_ok=True)
     if not STATE_PATH.exists() and not CPU_STATE_PATH.exists():
         return None
     try:
@@ -219,10 +257,10 @@ def read_request():
         return "invalid"
     try:
         file_stat = os.fstat(fd)
-        if not stat.S_ISREG(file_stat.st_mode) or file_stat.st_size > 16:
+        if not stat.S_ISREG(file_stat.st_mode) or file_stat.st_size > 32:
             request = "invalid"
         else:
-            request = os.read(fd, 17).decode("ascii").strip()
+            request = os.read(fd, 33).decode("ascii").strip()
     except (OSError, UnicodeDecodeError):
         request = "invalid"
     finally:
@@ -232,20 +270,32 @@ def read_request():
 
 
 def process_request():
-    action = read_request()
-    if action is None:
+    request = read_request()
+    if request is None:
         return
-    if action == "invalid":
+    if request == "invalid":
         print("Rejected malformed power-profile request.", file=sys.stderr)
         return
+    parts = request.split()
+    action = parts[0] if parts else ""
     if action == "normal":
+        if len(parts) != 1:
+            print("Rejected malformed power-profile request.", file=sys.stderr)
+            return
         restore_original()
     elif action == "quiet":
+        if len(parts) > 2 or (len(parts) == 2 and not parts[1].isdecimal()):
+            print("Rejected malformed power-profile request.", file=sys.stderr)
+            return
         temperature = current_temperature()
         if temperature >= THERMAL_LIMIT_MILLIC:
             restore_original()
             return
-        if profile_quiet_supported():
+        if len(parts) == 2:
+            requested_maximum = int(parts[1])
+            if not apply_cpu_quiet(requested_maximum):
+                print("Rejected unsupported CPU frequency cap.", file=sys.stderr)
+        elif profile_quiet_supported():
             if not STATE_PATH.exists():
                 original = PROFILE_PATH.read_text(encoding="ascii").strip()
                 if original == "low-power":
@@ -258,8 +308,10 @@ def process_request():
             except OSError:
                 restore_original()
                 raise
-        elif not apply_cpu_quiet():
+        elif not apply_cpu_quiet(QUIET_MAX_FREQ_KHZ):
             return
+    else:
+        print("Rejected malformed power-profile request.", file=sys.stderr)
 
 
 def result(mode, temperature=None, message=None):
@@ -286,20 +338,41 @@ def main():
         try:
             temperature = current_temperature()
         except RuntimeError as error:
-            emit({"available": False, "mode": "unavailable", "message": str(error)})
+            profile_active = (
+                STATE_PATH.exists()
+                and PROFILE_PATH.exists()
+                and PROFILE_PATH.read_text(encoding="ascii").strip() == "low-power"
+            )
+            emit({
+                "available": False,
+                "mode": "quiet" if cpu_quiet_active() or profile_active else "unavailable",
+                "message": str(error),
+            })
+
+        cpu_caps = supported_cpu_caps()
+        if cpu_caps:
+            profile_active = (
+                STATE_PATH.exists()
+                and PROFILE_PATH.exists()
+                and PROFILE_PATH.read_text(encoding="ascii").strip() == "low-power"
+            )
+            mode = "quiet" if cpu_quiet_active() or profile_active else "normal"
+            result_data = {
+                "available": True,
+                "mode": mode,
+                "control_type": "cpu",
+                "supported_max_frequencies_khz": cpu_caps,
+                "quiet_max_frequency_khz": active_cpu_cap(),
+                "temperature_c": round(temperature / 1000, 1),
+                "quiet_available": temperature < THERMAL_LIMIT_MILLIC,
+                "message": "CPU maximum frequency is configurable; fans remain under firmware thermal control.",
+            }
+            emit(result_data)
 
         if profile_quiet_supported():
             current = PROFILE_PATH.read_text(encoding="ascii").strip()
             mode = "quiet" if STATE_PATH.exists() and current == "low-power" else "normal"
             result(mode, temperature, "Fans remain under firmware thermal control.")
-
-        if cpu_quiet_supported():
-            mode = "quiet" if cpu_quiet_active() else "normal"
-            result(
-                mode,
-                temperature,
-                "CPU maximum is capped at 1.4 GHz; fans remain under firmware thermal control.",
-            )
 
         emit({
             "available": False,

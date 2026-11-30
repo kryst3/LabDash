@@ -127,17 +127,29 @@ the dashboard controls, and binds Gunicorn to localhost; use the existing
 reverse proxy or SSH port forwarding. Keep the backup until you've confirmed
 the updated app works.
 
-The systemd deployment enables quiet-mode control only for the `diski` account.
-When available, it uses the hardware-supported ACPI `low-power` profile;
-otherwise it caps every CPU frequency policy at 1.4 GHz, saving and restoring
-the previous maximum frequency. It automatically restores the prior setting
-when a readable temperature sensor reaches 70°C (or temperature readings are
-lost). The thermal check runs every 15 seconds. It never writes fan controls;
-firmware continues to manage its normal fan curve and cooling. Create or use the
-exact `diski` login to see the controls. Quiet mode is unavailable if neither
-hardware profile nor CPU frequency control is available, or if readable
-temperature sensors are missing. Docker deployments do not enable host
-power-profile controls.
+For systemd deployment, `deploy.sh` asks which LabDash login can control
+quiet mode (default `diski`). Enter the exact LabDash username; it does not
+need to be a Linux account. For unattended installs, set `QUIET_MODE_USER`,
+for example:
+
+```bash
+sudo env QUIET_MODE_USER=alice DEPLOY_MODE=systemd bash deploy.sh
+```
+
+The dashboard offers a dropdown of CPU frequency caps exposed by every CPU
+policy; the original maximums are restored when quiet mode is disabled or its
+thermal guard trips.
+
+The systemd deployment enables quiet-mode control only for the configured
+quiet-mode account. If CPU frequency caps are exposed, the dashboard applies
+the selected supported maximum to every CPU policy; otherwise it uses the
+hardware-supported ACPI `low-power` profile. CPU maximum frequencies are saved
+and restored when quiet mode is disabled. The thermal monitor also restores the
+prior setting when a readable temperature sensor reaches 70°C (or temperature
+readings are lost), and runs every 15 seconds. It never writes fan controls;
+firmware continues to manage its normal fan curve and cooling. Quiet mode is
+unavailable if neither control method nor readable temperature sensors are
+available. Docker deployments do not enable host power-profile controls.
 
 For systemd installs without a configured domain, LabDash binds only to
 127.0.0.1. Use SSH port forwarding rather than exposing the unencrypted login
