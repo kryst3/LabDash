@@ -16,7 +16,7 @@ If you want a live demo dont hesitate to DM me on the hack club slack @RobinOSS
 - Drives tab: mounted partitions with filesystems
 - Services tab
 - Host info: hostname, OS, kernel, uptime and load average powered by uname
-- Auto-refreshes every 1 second
+- Auto-refreshes every 2 seconds
 
 ## Setup
 
