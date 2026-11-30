@@ -108,6 +108,8 @@ ssh your-user@your-server
 sudo bash /tmp/labdash-upgrade.sh
 ```
 
+The standalone bundle also installs the current `deploy.sh` installer.
+
 By default, the updater targets `/opt/labdash`, service user `labdash`,
 systemd unit `labdash`, and port `5000`. For a custom install, set `APP_DIR`,
 `APP_USER`, `SERVICE`, and `PORT` when running it, for example:
@@ -119,13 +121,13 @@ sudo env APP_DIR=/srv/labdash APP_USER=labdash SERVICE=labdash PORT=5000 \
 
 It stops the service, saves the current app files
 and `instance` data under `/var/backups/labdash/`, installs the bundled app
-files, and starts the service. If startup fails, it restores the prior app
-files and attempts to restart the old version. It does not replace the virtual
-environment or install packages, so the server must already have the app's
-Python dependencies. It also installs the restricted thermal monitor, enables
-the dashboard controls, and binds Gunicorn to localhost; use the existing
-reverse proxy or SSH port forwarding. Keep the backup until you've confirmed
-the updated app works.
+and deployment script, and starts the service. If startup fails, it restores
+the prior app files and attempts to restart the old version. It does not
+replace the virtual environment or install packages, so the server must
+already have the app's Python dependencies. It also installs the restricted
+thermal monitor, enables the dashboard controls, and binds Gunicorn to
+localhost; use the existing reverse proxy or SSH port forwarding. Keep the
+backup until you've confirmed the updated app works.
 
 For systemd deployment, `deploy.sh` asks which LabDash login can control
 quiet mode (default `diski`). Enter the exact LabDash username; it does not
