@@ -141,12 +141,13 @@ fi
 
 echo "creating user and folders"
 id "$APP_USER" >/dev/null 2>&1 || useradd --system --home "$APP_DIR" --shell "$(command -v nologin || echo /usr/sbin/nologin)" "$APP_USER"
-install -d -o "$APP_USER" -g "$APP_USER" "$APP_DIR"
-install -d -o "$APP_USER" -g "$APP_USER" -m 700 "$APP_DIR/instance"
+APP_GROUP="$(id -gn "$APP_USER")"
+install -d -o "$APP_USER" -g "$APP_GROUP" "$APP_DIR"
+install -d -o "$APP_USER" -g "$APP_GROUP" -m 700 "$APP_DIR/instance"
 
 echo "copying files"
 if [ "$SRC_DIR" != "$APP_DIR" ]; then
-    rsync -a --chown="$APP_USER:$APP_USER" \
+    rsync -a --chown="$APP_USER:$APP_GROUP" \
         --exclude instance --exclude venv --exclude node_modules \
         --exclude __pycache__ --exclude .git --exclude '*.env' --exclude Plan.md \
         "$SRC_DIR"/ "$APP_DIR"/
@@ -170,7 +171,7 @@ if [ ! -f "$ENV_FILE" ]; then
             echo "SESSION_COOKIE_SECURE=1"
         fi
     } > "$ENV_FILE"
-    chown "root:$APP_USER" "$ENV_FILE"
+    chown "root:$APP_GROUP" "$ENV_FILE"
     chmod 640 "$ENV_FILE"
 fi
 if grep -q '^QUIET_MODE_USER=' "$ENV_FILE"; then
@@ -178,7 +179,7 @@ if grep -q '^QUIET_MODE_USER=' "$ENV_FILE"; then
 else
     printf 'QUIET_MODE_USER=%s\n' "$QUIET_MODE_USER" >> "$ENV_FILE"
 fi
-chown "root:$APP_USER" "$ENV_FILE"
+chown "root:$APP_GROUP" "$ENV_FILE"
 chmod 640 "$ENV_FILE"
 if [ -n "$DOMAIN" ]; then
     for setting in TRUST_PROXY SESSION_COOKIE_SECURE; do
@@ -226,7 +227,7 @@ After=network.target
 
 [Service]
 User=$APP_USER
-Group=$APP_USER
+Group=$APP_GROUP
 WorkingDirectory=$APP_DIR
 EnvironmentFile=$ENV_FILE
 Environment=POWER_PROFILE_ENABLED=1
