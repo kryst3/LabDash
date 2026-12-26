@@ -1,12 +1,12 @@
 # LabDash
 
-LabDash is a little self-hosted dashboard styled after Windows 7 Task Manager.
-I made it to get a quick look at what's going on with a homelab machine: CPU
-and memory use, processes, mounted disks and a couple of basic network checks.
+LabDash is a self-hosted dashboard with a Windows 7 Task Manager look. It show
+CPU and memory use, running processes, disk space, and if SSH or HTTP answer on
+the machine.
 
 ## the zine
 
-Click the cover to read Issue 01 as a PDF:
+Click the cover to read Issue 01 as PDF:
 
 <p align="center">
   <a href="./zine.pdf">
@@ -14,10 +14,9 @@ Click the cover to read Issue 01 as a PDF:
   </a>
 </p>
 
-## What it shows
+## What you can see
 
-- **Performance:** overall and per-core CPU use, RAM and swap, uptime, and load
-  averages.
+- **Performance:** CPU use, RAM, swap, uptime and load, overall and for each core.
 - **Processes:** the 30 processes using the most memory, with their PID, user,
   CPU use, and memory use.
 - **Drives:** mounted filesystems and their used and total space.
@@ -31,9 +30,9 @@ page.
 
 ## Try the demo
 
-Open [`templates/demo.html`](./templates/demo.html) in a browser for a quick
-look around. its just a mock-up; the numbers are made up in the browser and
-don't come from your computer.
+For see the demo, open [`templates/demo.html`](./templates/demo.html) in a
+browser. its just a mock-up; the numbers are made up and don't come from your
+computer.
 
 ## Run from source
 
@@ -48,14 +47,14 @@ flask --app app create-user
 python app.py
 ```
 
-Pick a username and password when prompted, then open
+Choose a username and password when it asks, then open
 <http://127.0.0.1:5000>. The development server listens on localhost only. Keep
 the same `SECRET_KEY` when restarting if you want existing login sessions to
 remain valid. The command above only sets it for the current shell, so if you
 open a new one you'll need to set the same value again.
 
-The SQLite database and security log live under `instance/`. Keep that folder
-private, it contains password hashes and login activity so dont share it.
+The SQLite database and security log are in `instance/`. Keep this folder
+private because it has password hashes and login activity, dont share it.
 
 ## Install on a server
 
