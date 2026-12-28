@@ -1,3 +1,7 @@
+# NOTE FOR REVIEWERS
+## I WROTE THIS MYSELF BUT I HAD COPILOT COMMIT IT OR SOMETHING BECAUSE IT DIDNT WORK ON CODE-OSS 
+
+
 # LabDash
 
 Labdash is a self-hosted dashboard with a frutiger aero style.
